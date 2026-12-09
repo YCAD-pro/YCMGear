@@ -113,12 +113,19 @@ addon.rankCatalog = rank
 
 local WIDTH, HEIGHT = 1000, 568
 local PAGE_SIZE = 8
-local window, specs, selectedSpec, settings, selectedSlot, rankings, viewFaction
-local page, pageCount, equippedRank = 1, 1, nil
+local window, specs, selectedSpec, settings, selectedSlot, rankings, overallRankings, viewFaction
+local overallPositions = {}
+local page, pageCount, equippedIndex = 1, 1, nil
+local SET_PAGE_SIZE = 12
+local activeTab, setPage, selectedSet = "gear", 1, nil
+local availableSets, setsByID, setButtons = {}, {}, {}
+local renderSetList, renderSetPieces
 local previewLevel
 local factionNames = { [0] = "Neutre", [1] = "Alliance", [2] = "Horde" }
 local factionModes = { 0, 2, 1 }
 local rows, cards, specTabs, filterButtons = {}, {}, {}, {}
+local styleButtons, styleSurfaces = {}, {}
+local media = "Interface\\AddOns\\YCMGear\\Media\\"
 local filters = {
     { key = "all", text = "Toutes", icon = "INV_Misc_Bag_08" },
     { key = "vendor", text = "Marchands", icon = "INV_Misc_Coin_01" },
@@ -157,10 +164,25 @@ local function fill(parent, layer, r, g, b, a)
     return texture
 end
 
+local function glossy()
+    return settings.catalogStyle ~= "classic"
+end
+
+local function paint(texture, asset, r, g, b)
+    texture:SetColorTexture(r, g, b, 1)
+    if glossy() then texture:SetTexture(media .. asset) end
+end
+
+local function skinSurface(texture, asset, r, g, b)
+    styleSurfaces[#styleSurfaces + 1] = {texture, asset, r, g, b}
+    paint(texture, asset, r, g, b)
+end
+
 local function surface(parent, x, y, width, height, r, g, b)
     local texture = fill(parent, "BACKGROUND", r, g, b)
     texture:SetSize(width, height)
     texture:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+    if height > 20 then skinSurface(texture, height > 150 and "RoundPane" or "RoundCard", r, g, b) end
 end
 
 local function control(parent, text, width, x, y, icon)
@@ -169,6 +191,8 @@ local function control(parent, text, width, x, y, icon)
     button:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
     button.background = fill(button, "BACKGROUND", 0.19, 0.115, 0.090)
     button.background:SetAllPoints()
+    styleButtons[#styleButtons + 1] = button
+    paint(button.background, "RoundButton", 0.19, 0.115, 0.090)
     local highlight = fill(button, "HIGHLIGHT", 0.88, 0.55, 0.25, 0.17)
     highlight:SetAllPoints()
     button:SetHighlightTexture(highlight)
@@ -197,12 +221,13 @@ local function control(parent, text, width, x, y, icon)
 end
 
 local function setSelected(button, active)
-    if button.accent then button.accent:SetShown(active) end
+    button.isSelected = active
+    if button.accent then button.accent:SetShown(active and not glossy()) end
     if active then
-        button.background:SetColorTexture(0.43, 0.13, 0.09, 1)
+        paint(button.background, "RoundActive", 0.43, 0.13, 0.09)
         button.caption:SetTextColor(1, 0.89, 0.68)
     else
-        button.background:SetColorTexture(0.19, 0.115, 0.090, 1)
+        paint(button.background, "RoundButton", 0.19, 0.115, 0.090)
         button.caption:SetTextColor(0.88, 0.77, 0.63)
     end
 end
@@ -212,6 +237,7 @@ local function tooltipEnter(self)
     GameTooltip:SetOwner(self, "ANCHOR_CURSOR")
     GameTooltip:SetItemByID(self.entry.row[1])
     GameTooltip:AddLine(self.entry.source, 1, 0.78, 0.48, true)
+    GameTooltip:AddLine("Ctrl + clic droit pour essayer", 0.82, 0.73, 0.61)
     if self.hasAcquisition then GameTooltip:AddLine("Cliquer pour voir comment l’obtenir", 0.82, 0.73, 0.61) end
     GameTooltip:Show()
 end
@@ -224,7 +250,8 @@ local function itemName(button)
     local entry = button.entry
     local item = entry.row
     local name = C_Item.GetItemNameByID(item[1])
-    button.name:SetText((name or item[12]) .. (item[14] and " *" or ""))
+    local variant = entry.variant and (" · variante %d"):format(entry.variant) or ""
+    button.name:SetText((name or item[12]) .. variant .. (item[14] and " *" or ""))
     local color = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[item[17]]
     if color then
         button.name:SetTextColor(color.r, color.g, color.b)
@@ -256,50 +283,70 @@ local function rankedSlot(slot)
     return slot
 end
 
+local function equippedItemID(slot)
+    local id = GetInventoryItemID and GetInventoryItemID("player", equipmentSlots[slot])
+    if not (issecretvalue and issecretvalue(id)) then return id end
+end
+
+local function updateOverviewEquipped()
+    for i, row in ipairs(rows) do
+        local id = equippedItemID(i)
+        local positions = overallPositions[rankedSlot(i)]
+        local position = id and positions and positions[id]
+        row.equippedRank:SetText(position and ("#%d"):format(position) or "—")
+    end
+end
+
 local function renderRanks()
+    if activeTab == "sets" then
+        renderSetPieces()
+        return
+    end
     window.acquisition:Hide()
     window.rankPane:Show()
     local group = rankedSlot(selectedSlot)
     local list = rankings[group] or {}
+    local overall = overallRankings[group] or {}
+    local positionByID = overallPositions[group] or {}
     pageCount = math.max(1, math.ceil(#list / PAGE_SIZE))
     page = math.min(page, pageCount)
     local title = group == 11 and "Anneaux" or group == 13 and "Bijoux" or slots[group]
     window.rankTitle:SetText(title)
     local countText = #list == 1 and "1 pièce classée" or ("%d pièces classées"):format(#list)
     window.rankStatus:SetText(#list > 0 and countText or "Aucune pièce avec ce filtre")
-    local inventorySlot = equipmentSlots[selectedSlot]
-    local equippedID = GetInventoryItemID and GetInventoryItemID("player", inventorySlot)
-    equippedRank = nil
-    if equippedID then
-        for position, entry in ipairs(list) do
+    local equippedID = equippedItemID(selectedSlot)
+    equippedIndex = nil
+    local equippedRank = equippedID and positionByID[equippedID]
+    if equippedRank then
+        for index, entry in ipairs(list) do
             if entry.row[1] == equippedID then
-                equippedRank = position
+                equippedIndex = index
                 break
             end
         end
-    end
-    if equippedRank then
-        window.equippedStatus:SetText(("Ta pièce équipée · #%d"):format(equippedRank))
+        local hidden = equippedIndex and "" or " · hors filtre"
+        window.equippedStatus:SetText(("Ta pièce équipée · #%d%s"):format(equippedRank, hidden))
     elseif equippedID then
         window.equippedStatus:SetText("Ta pièce équipée est hors de cette liste")
     else
         window.equippedStatus:SetText("Emplacement vide")
     end
-    window.jump:SetShown(equippedRank ~= nil)
+    window.jump:SetShown(equippedIndex ~= nil)
     window.pageText:SetText(("%d / %d"):format(page, pageCount))
     window.previous:SetEnabled(page > 1)
     window.nextPage:SetEnabled(page < pageCount)
     for i, card in ipairs(cards) do
-        local rankNumber = (page - 1) * PAGE_SIZE + i
-        local entry = list[rankNumber]
+        local index = (page - 1) * PAGE_SIZE + i
+        local entry = list[index]
         showEntry(card, entry)
         card:SetShown(entry ~= nil)
-        card.equippedMarker:SetShown(rankNumber == equippedRank)
-        card.equippedLabel:SetShown(rankNumber == equippedRank)
+        card.equippedMarker:SetShown(index == equippedIndex)
+        card.equippedLabel:SetShown(index == equippedIndex)
         if entry then
-            card.rank:SetText(("#%d"):format(rankNumber))
+            local position = positionByID[entry.row[1]]
+            card.rank:SetText(("#%d"):format(position))
             card.points:SetText(("%.1f pts"):format(entry.points))
-            card.delta:SetText(rankNumber == 1 and "" or ("%+.1f vs #1"):format(entry.points - list[1].points))
+            card.delta:SetText(position == 1 and "" or ("%+.1f vs #1"):format(entry.points - overall[1].points))
         end
     end
 end
@@ -332,8 +379,12 @@ local function render()
     local mode = settings.catalogSource or "all"
     local bindingMode = settings.catalogBinding or 1
     local activity = settings.catalogActivity == "pvp" and "pvp" or "pve"
-    local result
-    result, rankings = rank(specs[selectedSpec], class, level, viewFaction, mode, bindingMode, activity)
+    local spec = specs[selectedSpec]
+    local inSets = activeTab == "sets"
+    window.overview:SetShown(not inSets)
+    window.setPane:SetShown(inSets)
+    setSelected(window.gearTab, not inSets)
+    setSelected(window.setsTab, inSets)
     setSelected(window.pve, activity == "pve")
     setSelected(window.pvp, activity == "pvp")
     window.bindingFilter:SetText("Liaison · " .. bindingFilters[bindingMode])
@@ -343,6 +394,28 @@ local function render()
     window.resetLevel:SetEnabled(previewLevel ~= nil)
     for i, button in ipairs(specTabs) do setSelected(button, i == selectedSpec) end
     for i, button in ipairs(filterButtons) do setSelected(button, filters[i].key == mode) end
+    if inSets then
+        availableSets, setsByID = addon.availableSets(class, viewFaction, spec, activity)
+        if not setsByID[selectedSet] then selectedSet = availableSets[1] and availableSets[1].id end
+        renderSetList()
+        page = 1
+        renderRanks()
+        return
+    end
+    local result
+    result, rankings = rank(spec, class, level, viewFaction, mode, bindingMode, activity)
+    overallRankings = rankings
+    if mode ~= "all" or bindingMode ~= 1 then
+        local _, unfiltered = rank(spec, class, level, viewFaction, "all", 1, activity)
+        overallRankings = unfiltered
+    end
+    overallPositions = {}
+    for group, items in pairs(overallRankings) do
+        local positions = {}
+        for position, item in ipairs(items) do positions[item.row[1]] = position end
+        overallPositions[group] = positions
+    end
+    updateOverviewEquipped()
     for i, row in ipairs(rows) do
         local best = result[i]
         showEntry(row, best)
@@ -350,6 +423,37 @@ local function render()
         if not selectedSlot and best then selectedSlot = i end
     end
     selectSlot(selectedSlot or 1)
+end
+
+local function tryOn(self)
+    if not self.entry or not IsControlKeyDown() or not DressUpItemLink then return end
+    local id = self.entry.row[1]
+    local function preview(link)
+        if link and DressUpItemLink(link) ~= false then
+            tooltipLeave(self)
+            if DressUpFrame and DressUpFrame:IsShown() then DressUpFrame:Raise() end
+        end
+    end
+    local _, cachedLink = C_Item.GetItemInfo(id)
+    if cachedLink then
+        preview(cachedLink)
+    elseif Item and Item.CreateFromItemID then
+        Item:CreateFromItemID(id):ContinueOnItemLoad(function()
+            local _, link = C_Item.GetItemInfo(id)
+            preview(link)
+        end)
+    end
+end
+
+local function itemClick(button, action)
+    button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    button:SetScript("OnClick", function(self, mouseButton)
+        if mouseButton == "RightButton" then
+            tryOn(self)
+        else
+            action(self)
+        end
+    end)
 end
 
 local function itemButton(parent, width, height, x, y)
@@ -368,15 +472,19 @@ local function itemButton(parent, width, height, x, y)
 end
 
 local function createOverview()
-    surface(window, 16, -113, 562, 424, 0.10, 0.071, 0.058)
-    surface(window, 16, -113, 562, 26, 0.24, 0.13, 0.087)
-    label(window, "GameFontNormalSmall", "TOPLEFT", window, "TOPLEFT", 25, -121):SetText("Emplacement")
-    label(window, "GameFontNormalSmall", "TOPLEFT", window, "TOPLEFT", 150, -121):SetText("Meilleure pièce")
-    label(window, "GameFontNormalSmall", "TOPLEFT", window, "TOPLEFT", 356, -121):SetText("Où le trouver")
-    label(window, "GameFontNormalSmall", "TOPLEFT", window, "TOPLEFT", 535, -121):SetText("Score")
+    local overview = CreateFrame("Frame", nil, window)
+    overview:SetAllPoints()
+    window.overview = overview
+    surface(overview, 16, -113, 562, 424, 0.10, 0.071, 0.058)
+    surface(overview, 16, -113, 562, 26, 0.24, 0.13, 0.087)
+    label(overview, "GameFontNormalSmall", "TOPLEFT", window, "TOPLEFT", 25, -121):SetText("Emplacement")
+    label(overview, "GameFontNormalSmall", "TOPLEFT", window, "TOPLEFT", 150, -121):SetText("Meilleure pièce")
+    label(overview, "GameFontNormalSmall", "TOPLEFT", window, "TOPLEFT", 329, -121):SetText("Où le trouver")
+    label(overview, "GameFontNormalSmall", "TOPLEFT", window, "TOPLEFT", 467, -121):SetText("Mon rang")
+    label(overview, "GameFontNormalSmall", "TOPLEFT", window, "TOPLEFT", 535, -121):SetText("Score")
 
     for i, slot in ipairs(slots) do
-        local row = itemButton(window, 562, 22, 16, -139 - (i - 1) * 22)
+        local row = itemButton(overview, 562, 22, 16, -139 - (i - 1) * 22)
         if i % 2 == 0 then
             local stripe = fill(row, "BACKGROUND", 0.20, 0.12, 0.085, 0.55)
             stripe:SetAllPoints()
@@ -386,11 +494,13 @@ local function createOverview()
         label(row, "GameFontHighlightSmall", "LEFT", row, "LEFT", 9, 0):SetText(slot)
         row.icon:SetSize(16, 16)
         row.icon:SetPoint("LEFT", row, "LEFT", 112, 0)
-        row.name = label(row, "GameFontHighlightSmall", "LEFT", row, "LEFT", 134, 0, 195)
-        row.source = label(row, "GameFontHighlightSmall", "LEFT", row, "LEFT", 340, 0, 161)
+        row.name = label(row, "GameFontHighlightSmall", "LEFT", row, "LEFT", 134, 0, 169)
+        row.source = label(row, "GameFontHighlightSmall", "LEFT", row, "LEFT", 313, 0, 128)
         row.source:SetTextColor(0.75, 0.65, 0.54)
+        row.equippedRank = label(row, "GameFontHighlightSmall", "CENTER", row, "LEFT", 478, 0)
+        row.equippedRank:SetTextColor(0.96, 0.78, 0.52)
         row.points = label(row, "GameFontHighlightSmall", "RIGHT", row, "RIGHT", -10, 0)
-        row:SetScript("OnClick", function() selectSlot(i) end)
+        itemClick(row, function() selectSlot(i) end)
         rows[i] = row
     end
 end
@@ -404,7 +514,91 @@ local sourceGroups = {
     { key = "PvP", title = "JcJ", name = "", missing = "" },
 }
 
-local function acquisitionText(item, faction)
+local function detailLine(labelText, value)
+    return "|cffdfc9aa" .. labelText .. "|r  " .. value
+end
+
+local function questGivers(lines, quest, markLocation)
+    if #quest[3] == 0 then
+        lines[#lines + 1] = "Donneur non renseigné"
+        return
+    end
+    for _, giver in ipairs(quest[3]) do
+        local name, zone, coords, kind, mapID, x, y = unpack(giver)
+        if mapID and mapID > 0 then markLocation(name, {zone, coords, mapID, x, y}) end
+        local location = zone ~= "" and (" · " .. zone) or ""
+        if coords ~= "" then location = location .. " (" .. coords .. ")" end
+        local labelText = kind == "Npc" and "À prendre auprès de" or kind == "Object" and "À prendre sur" or "Démarre avec"
+        lines[#lines + 1] = detailLine(labelText, name .. location)
+    end
+end
+
+local function questStep(lines, id, indent, path, alternative, markLocation)
+    if path[id] then return end
+    local quest = addon.acquisition.quests[id]
+    if not quest then
+        lines[#lines + 1] = indent .. ("Quête n°%d · détails non renseignés"):format(id)
+        return
+    end
+    path[id] = true
+    for _, prerequisite in ipairs(quest[4]) do questStep(lines, prerequisite, indent .. "  ", path, false, markLocation) end
+    for _, prerequisite in ipairs(quest[5]) do
+        questStep(lines, prerequisite, indent .. "  ", path, #quest[5] > 1, markLocation)
+    end
+    path[id] = nil
+    local completed = C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted
+        and C_QuestLog.IsQuestFlaggedCompleted(id)
+    local mark = not (issecretvalue and issecretvalue(completed)) and completed and "✓ " or ""
+    lines[#lines + 1] = indent .. (alternative and "Une option · " or "• ") .. mark .. quest[1]
+    local details = {}
+    questGivers(details, quest, markLocation)
+    for _, line in ipairs(details) do lines[#lines + 1] = indent .. "  " .. line end
+end
+
+local function moneyText(copper)
+    local parts = {}
+    local gold = math.floor(copper / 10000)
+    local silver = math.floor(copper / 100) % 100
+    local coins = copper % 100
+    if gold > 0 then parts[#parts + 1] = gold .. " po" end
+    if silver > 0 then parts[#parts + 1] = silver .. " pa" end
+    if coins > 0 then parts[#parts + 1] = coins .. " pc" end
+    return table.concat(parts, " ")
+end
+
+local function vendorPrice(itemID, npcID)
+    local prices = settings.merchantOffers and settings.merchantOffers[npcID]
+    local offer = prices and prices[itemID]
+    if offer then
+        local parts = {}
+        if offer.copper > 0 then parts[1] = moneyText(offer.copper) end
+        for _, currency in ipairs(offer.costs) do parts[#parts + 1] = currency end
+        if not offer.complete then parts[#parts + 1] = "coût supplémentaire non renseigné" end
+        if #parts == 0 then parts[1] = "Gratuit" end
+        local quantity = offer.quantity > 1 and (" pour %d"):format(offer.quantity) or ""
+        return table.concat(parts, " + ") .. quantity .. " · relevé en jeu"
+    end
+    local baseline = addon.acquisition.prices[itemID]
+    if baseline then return moneyText(baseline) .. " · prix de référence" end
+    return "Non renseigné · relevé lors d’une visite"
+end
+
+local function vendorRequirements(item, faction)
+    local requirements = {}
+    for _, source in ipairs(item[18]) do
+        if source[2] == "Reputation" and (source[1] == 0 or source[1] == faction) then
+            requirements[#requirements + 1] = source[5] .. " · " .. source[3]
+        end
+    end
+    return requirements
+end
+
+local function vendorPlace(source)
+    local place = addon.acquisition.vendors[source[7]]
+    if place and place[2] ~= "" and (source[4] == "" or source[4] == place[1]) then return place end
+end
+
+local function acquisitionText(item, faction, showChain, markLocation)
     local sections = {}
     local byType = {}
     for _, source in ipairs(item[18] or {}) do
@@ -431,12 +625,99 @@ local function acquisitionText(item, faction)
                     lines[#lines + 1] = ("|cffdfc9aaNiveau de départ|r  %d"):format(minimum)
                 end
                 if requirement ~= "" then lines[#lines + 1] = "|cffb39f89" .. requirement .. "|r" end
+                local reference = source[7]
+                if group.key == "Loot" and reference and reference > 0 then
+                    local rates = addon.acquisition.rates[item[1]]
+                    local rate = rates and rates[reference]
+                    local chance = rate and ("%g %% · %s"):format(rate[1], rate[2]) or "Non renseigné"
+                    lines[#lines + 1] = detailLine("Taux de butin", chance)
+                elseif group.key == "Vendor" then
+                    local place = vendorPlace(source)
+                    if place then
+                        if place[3] and place[3] > 0 then
+                            markLocation(name, place)
+                        else
+                            lines[#lines + 1] = detailLine("Coordonnées", place[1] .. " (" .. place[2] .. ")")
+                        end
+                    end
+                    lines[#lines + 1] = detailLine("Prix d’achat", vendorPrice(item[1], reference))
+                    local requirements = vendorRequirements(item, faction)
+                    if #requirements > 0 then
+                        lines[#lines + 1] = detailLine("Réputation associée à la pièce", table.concat(requirements, " / "))
+                    end
+                    lines[#lines + 1] = detailLine("Prérequis du vendeur", "À confirmer")
+                elseif group.key == "Quest reward" then
+                    local quest = addon.acquisition.quests[reference]
+                    if quest then
+                        questGivers(lines, quest, markLocation)
+                        if showChain then
+                            local path = {[reference] = true}
+                            if #quest[4] + #quest[5] > 0 then
+                                lines[#lines + 1] = detailLine("Étapes à faire avant", "")
+                                for _, id in ipairs(quest[4]) do questStep(lines, id, "", path, false, markLocation) end
+                                for _, id in ipairs(quest[5]) do questStep(lines, id, "", path, #quest[5] > 1, markLocation) end
+                            else
+                                lines[#lines + 1] = "Aucun prérequis de quête renseigné."
+                            end
+                        end
+                    else
+                        lines[#lines + 1] = "Donneur non renseigné"
+                    end
+                end
             end
             sections[#sections + 1] = table.concat(lines, "\n")
         end
     end
     if #sections == 0 then return "Aucune source renseignée pour ta faction." end
     return table.concat(sections, "\n\n")
+end
+
+local function markOnMap(button)
+    local place = button.place
+    local mapID, x, y = place[3], place[4] / 100, place[5] / 100
+    if not C_Map or not C_Map.SetUserWaypoint or not UiMapPoint or not UiMapPoint.CreateFromCoordinates
+        or (C_Map.CanSetUserWaypointOnMap and not C_Map.CanSetUserWaypointOnMap(mapID)) then
+        print("|cffffcb83YCMGear|r Aucun repère possible sur cette carte.")
+        return
+    end
+    local placed = C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(mapID, x, y))
+    if placed == false then
+        print("|cffffcb83YCMGear|r La carte a refusé le repère.")
+        return
+    end
+    if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
+        C_SuperTrack.SetSuperTrackedUserWaypoint(true)
+    end
+    window:Hide()
+    if C_Map.OpenWorldMap then C_Map.OpenWorldMap(mapID) end
+end
+
+local function refreshAcquisition(pane)
+    local count, seen = 0, {}
+    local function markLocation(name, place)
+        local key = ("%d:%g:%g:%s"):format(place[3], place[4], place[5], name)
+        if seen[key] then return end
+        seen[key] = true
+        count = count + 1
+        local button = pane.vendorButtons[count]
+        if not button then
+            button = control(pane.content, "", 344, 0, -(count - 1) * 29, "INV_Misc_Map_01")
+            button:SetScript("OnClick", markOnMap)
+            pane.vendorButtons[count] = button
+        end
+        button.place = place
+        button:SetText(place[2] .. " · " .. name .. " · " .. place[1])
+        button:Show()
+    end
+    local text = acquisitionText(pane.item, viewFaction, pane.showChain, markLocation)
+    for i = count + 1, #pane.vendorButtons do pane.vendorButtons[i]:Hide() end
+    local offset = count * 29 + (count > 0 and 5 or 0)
+    pane.body:ClearAllPoints()
+    pane.body:SetPoint("TOPLEFT", pane.content, "TOPLEFT", 0, -offset)
+    pane.body:SetText(text)
+    pane.content:SetHeight(math.max(1, pane.body:GetStringHeight() + offset + 8))
+    pane.scroll:UpdateScrollChildRect()
+    pane.scroll:SetVerticalScroll(0)
 end
 
 local function showAcquisition(button)
@@ -449,10 +730,17 @@ local function showAcquisition(button)
     local binding = bindings[item[19]] or "Type de liaison non confirmé"
     local level = item[3] > 0 and ("Niveau requis %d · "):format(item[3]) or ""
     pane.metadata:SetText(level .. binding)
-    pane.body:SetText(acquisitionText(item, viewFaction))
-    pane.content:SetHeight(math.max(1, pane.body:GetStringHeight() + 8))
-    pane.scroll:UpdateScrollChildRect()
-    pane.scroll:SetVerticalScroll(0)
+    pane.item, pane.showChain = item, false
+    local hasQuest = false
+    for _, source in ipairs(item[18] or {}) do
+        if source[2] == "Quest reward" and (source[1] == 0 or source[1] == viewFaction) then
+            hasQuest = true
+            break
+        end
+    end
+    pane.chain:SetText("Suite de quêtes")
+    pane.chain:SetShown(hasQuest)
+    refreshAcquisition(pane)
     window.rankPane:Hide()
     pane:Show()
 end
@@ -471,7 +759,13 @@ local function createAcquisition()
 
     pane.metadata = label(pane, "GameFontHighlightSmall", "TOPLEFT", pane, "TOPLEFT", 13, -68, 368)
     pane.metadata:SetTextColor(0.82, 0.70, 0.57)
-    surface(pane, 13, -89, 368, 1, 0.35, 0.20, 0.12)
+    pane.chain = control(pane, "Suite de quêtes", 110, 272, -65)
+    pane.chain:SetScript("OnClick", function()
+        pane.showChain = not pane.showChain
+        pane.chain:SetText(pane.showChain and "Masquer la suite" or "Suite de quêtes")
+        refreshAcquisition(pane)
+    end)
+    surface(pane, 13, -94, 368, 1, 0.35, 0.20, 0.12)
 
     local scroll = CreateFrame("ScrollFrame", nil, pane, "UIPanelScrollFrameTemplate")
     scroll:SetPoint("TOPLEFT", pane, "TOPLEFT", 13, -101)
@@ -480,6 +774,7 @@ local function createAcquisition()
     content:SetSize(351, 1)
     scroll:SetScrollChild(content)
     pane.scroll, pane.content = scroll, content
+    pane.vendorButtons = {}
 
     pane.body = label(content, "GameFontHighlight", "TOPLEFT", content, "TOPLEFT", 0, 0)
     pane.body:SetWidth(347)
@@ -498,14 +793,14 @@ local function createRanks()
     pane:SetScript("OnMouseWheel", function(_, delta) changePage(delta > 0 and -1 or 1) end)
     surface(pane, 0, 0, 394, 424, 0.13, 0.082, 0.063)
     surface(pane, 0, 0, 394, 3, 0.67, 0.36, 0.17)
-    window.rankTitle = label(pane, "GameFontNormalLarge", "TOPLEFT", pane, "TOPLEFT", 13, -12)
+    window.rankTitle = label(pane, "GameFontNormalLarge", "TOPLEFT", pane, "TOPLEFT", 13, -12, 229)
     window.rankStatus = label(pane, "GameFontHighlightSmall", "TOPRIGHT", pane, "TOPRIGHT", -13, -16)
     window.equippedStatus = label(pane, "GameFontHighlightSmall", "TOPLEFT", pane, "TOPLEFT", 13, -39)
     window.equippedStatus:SetTextColor(0.96, 0.78, 0.52)
     window.jump = control(pane, "Aller au rang", 106, 276, -32)
     window.jump:SetScript("OnClick", function()
-        if equippedRank then
-            page = math.ceil(equippedRank / PAGE_SIZE)
+        if equippedIndex then
+            page = math.ceil(equippedIndex / PAGE_SIZE)
             renderRanks()
         end
     end)
@@ -513,9 +808,10 @@ local function createRanks()
     for i = 1, PAGE_SIZE do
         local card = itemButton(pane, 370, 36, 12, -62 - (i - 1) * 40)
         card.hasAcquisition = true
-        card:SetScript("OnClick", showAcquisition)
+        itemClick(card, showAcquisition)
         local backdrop = fill(card, "BACKGROUND", 0.19, 0.108, 0.083)
         backdrop:SetAllPoints()
+        skinSurface(backdrop, "RoundCard", 0.19, 0.108, 0.083)
         card.equippedMarker = fill(card, "ARTWORK", 0.79, 0.50, 0.18)
         card.equippedMarker:SetPoint("TOPLEFT")
         card.equippedMarker:SetPoint("BOTTOMLEFT")
@@ -540,6 +836,132 @@ local function createRanks()
     window.pageText = label(pane, "GameFontHighlightSmall", "TOP", pane, "TOP", 0, -395)
 end
 
+local tierOrder = { ["T0.5"] = 1, T0 = 2 }
+
+function addon.availableSets(class, faction, spec, activity)
+    local result, byID = {}, {}
+    local classBit = 2 ^ (class - 1)
+    for _, row in ipairs(addon.catalog) do
+        local id, mask = row[20], row[8]
+        if id and id > 0 and (row[9] == 0 or row[9] == faction)
+            and (mask == 0 or math.floor(mask / classBit) % 2 == 1) then
+            local slot, scoreSlot = slotFor(row, class, 60)
+            local source = matchingSource(row, faction, "all", 60)
+            if slot and source then
+                local set = byID[id]
+                if not set then
+                    set = { id = id, name = row[21], tier = row[22], pieces = {} }
+                    byID[id] = set
+                    result[#result + 1] = set
+                end
+                local points = addon.score({ stats = row[15], dps = row[11], slot = scoreSlot }, spec, activity)
+                set.pieces[#set.pieces + 1] = { row = row, slot = slot, source = source, points = points }
+            end
+        end
+    end
+    table.sort(result, function(a, b)
+        local aOrder, bOrder = tierOrder[a.tier] or 3, tierOrder[b.tier] or 3
+        if aOrder ~= bOrder then return aOrder < bOrder end
+        if a.name ~= b.name then return a.name < b.name end
+        return a.id < b.id
+    end)
+    for _, set in ipairs(result) do
+        local counts, variants = {}, {}
+        for _, piece in ipairs(set.pieces) do
+            local name = piece.row[12]
+            counts[name] = (counts[name] or 0) + 1
+        end
+        table.sort(set.pieces, function(a, b)
+            if a.slot ~= b.slot then return a.slot < b.slot end
+            return a.row[1] < b.row[1]
+        end)
+        for _, piece in ipairs(set.pieces) do
+            local name = piece.row[12]
+            if counts[name] > 1 then
+                variants[name] = (variants[name] or 0) + 1
+                piece.variant = variants[name]
+            end
+        end
+    end
+    return result, byID
+end
+
+renderSetList = function()
+    local pages = math.max(1, math.ceil(#availableSets / SET_PAGE_SIZE))
+    setPage = math.min(setPage, pages)
+    window.setPageText:SetText(("%d / %d"):format(setPage, pages))
+    window.setPrevious:SetEnabled(setPage > 1)
+    window.setNext:SetEnabled(setPage < pages)
+    for i, button in ipairs(setButtons) do
+        local set = availableSets[(setPage - 1) * SET_PAGE_SIZE + i]
+        button.set = set
+        button:SetShown(set ~= nil)
+        if set then
+            local prefix = set.tier ~= "" and (set.tier .. " · ") or ""
+            button:SetText(prefix .. set.name)
+            setSelected(button, set.id == selectedSet)
+        end
+    end
+end
+
+renderSetPieces = function()
+    window.acquisition:Hide()
+    window.rankPane:Show()
+    local set = setsByID[selectedSet]
+    local pieces = set and set.pieces or {}
+    pageCount = math.max(1, math.ceil(#pieces / PAGE_SIZE))
+    page = math.min(pageCount, page)
+    window.rankTitle:SetText(set and set.name or "Ensembles")
+    window.rankStatus:SetText(("%d pièces / variantes"):format(#pieces))
+    window.equippedStatus:SetText("Clique sur une pièce pour sa provenance")
+    window.jump:Hide()
+    window.pageText:SetText(("%d / %d"):format(page, pageCount))
+    window.previous:SetEnabled(page > 1)
+    window.nextPage:SetEnabled(page < pageCount)
+    for i, card in ipairs(cards) do
+        local entry = pieces[(page - 1) * PAGE_SIZE + i]
+        showEntry(card, entry)
+        card:SetShown(entry ~= nil)
+        card.equippedMarker:Hide()
+        card.equippedLabel:Hide()
+        if entry then
+            card.rank:SetText("")
+            card.points:SetText(("%.1f pts"):format(entry.points))
+            card.delta:SetText(entry.row[3] > 0 and ("Niv. %d"):format(entry.row[3]) or "")
+        end
+    end
+end
+
+local function createSetPane()
+    local pane = CreateFrame("Frame", nil, window)
+    pane:SetSize(562, 424)
+    pane:SetPoint("TOPLEFT", window, "TOPLEFT", 16, -113)
+    window.setPane = pane
+    surface(pane, 0, 0, 562, 424, 0.10, 0.071, 0.058)
+    label(pane, "GameFontNormal", "TOPLEFT", pane, "TOPLEFT", 12, -9)
+        :SetText("Ensembles de ta classe et de la faction sélectionnée")
+    for i = 1, SET_PAGE_SIZE do
+        local button = control(pane, "", 538, 12, -33 - (i - 1) * 29)
+        button.caption:ClearAllPoints()
+        button.caption:SetPoint("LEFT", button, "LEFT", 12, 0)
+        button:SetScript("OnClick", function(self)
+            if self.set then
+                selectedSet, page = self.set.id, 1
+                renderSetList()
+                renderRanks()
+            end
+        end)
+        setButtons[i] = button
+    end
+    window.setPrevious = control(pane, "Précédent", 91, 12, -388)
+    window.setNext = control(pane, "Suivant", 91, 459, -388)
+    window.setPageText = label(pane, "GameFontHighlightSmall", "TOP", pane, "TOP", 0, -395)
+    window.setPrevious:SetScript("OnClick", function() setPage = setPage - 1
+        renderSetList() end)
+    window.setNext:SetScript("OnClick", function() setPage = setPage + 1
+        renderSetList() end)
+end
+
 local function refreshNames(_, _, id, loaded)
     if not loaded then return end
     for _, buttons in ipairs({rows, cards}) do
@@ -547,6 +969,24 @@ local function refreshNames(_, _, id, loaded)
             if button.entry and button.entry.row[1] == id then itemName(button) end
         end
     end
+end
+
+local function applySkin()
+    local useGloss = glossy()
+    local alpha = useGloss and 0 or 1
+    window:SetBackdropColor(0.55, 0.36, 0.29, 0.98 * alpha)
+    window:SetBackdropBorderColor(1, 1, 1, alpha)
+    window.glossShell:SetShown(useGloss)
+    for _, trim in ipairs(window.trim) do trim:SetShown(not useGloss) end
+    window.title:ClearAllPoints()
+    if useGloss then
+        window.title:SetPoint("TOP", window, "TOP", 0, -13)
+    else
+        window.title:SetPoint("TOP", window.trim[1], "TOP", 0, -14)
+    end
+    for _, surfaceData in ipairs(styleSurfaces) do paint(unpack(surfaceData)) end
+    for _, button in ipairs(styleButtons) do setSelected(button, button.isSelected == true) end
+    window.style:SetText(useGloss and "Style · Brillant" or "Style · Classique")
 end
 
 local function createWindow()
@@ -566,12 +1006,15 @@ local function createWindow()
         tile = true, tileSize = 32,
         insets = { left = 8, right = 8, top = 8, bottom = 8 },
     })
-    window:SetBackdropColor(0.55, 0.36, 0.29, 0.98)
+    window.glossShell = window:CreateTexture(nil, "BACKGROUND", nil, -7)
+    window.glossShell:SetAllPoints()
+    window.glossShell:SetTexture(media .. "RoundShell")
     local trim = window:CreateTexture(nil, "ARTWORK")
     trim:SetTexture("Interface\\DialogFrame\\UI-DialogBox-Header")
     trim:SetTexCoord(0.31, 0.67, 0, 0.63)
     trim:SetSize(322, 40)
     trim:SetPoint("TOP", window, "TOP", 0, 12)
+    window.trim = {trim}
     for _, edge in ipairs({
         { point = "RIGHT", target = "LEFT", first = 0.21, last = 0.31 },
         { point = "LEFT", target = "RIGHT", first = 0.67, last = 0.77 },
@@ -581,8 +1024,10 @@ local function createWindow()
         endcap:SetTexCoord(edge.first, edge.last, 0, 0.63)
         endcap:SetSize(30, 40)
         endcap:SetPoint(edge.point, trim, edge.target)
+        window.trim[#window.trim + 1] = endcap
     end
-    label(window, "GameFontNormalLarge", "TOP", trim, "TOP", 0, -14):SetText("YCMGear · Catalogue d’équipement")
+    window.title = label(window, "GameFontNormalLarge", "TOP", trim, "TOP", 0, -14)
+    window.title:SetText("YCMGear · Catalogue d’équipement")
     window.factionButtons = {}
     local factionX = 16
     for _, mode in ipairs(factionModes) do
@@ -643,8 +1088,18 @@ local function createWindow()
         end)
         filterButtons[i] = button
     end
-    label(window, "GameFontHighlightSmall", "TOPLEFT", window, "TOPLEFT", 17, -88)
-        :SetText("Clique sur un emplacement pour ses rangs. Pour prévisualiser un niveau, saisis-le puis valide avec Entrée.")
+    window.gearTab = control(window, "Classement", 111, 16, -77)
+    window.setsTab = control(window, "Ensembles", 111, 132, -77)
+    window.gearTab:SetScript("OnClick", function()
+        activeTab = "gear"
+        render()
+    end)
+    window.setsTab:SetScript("OnClick", function()
+        activeTab = "sets"
+        render()
+    end)
+    label(window, "GameFontHighlightSmall", "TOPLEFT", window, "TOPLEFT", 260, -85)
+        :SetText("Ctrl + clic droit pour essayer une pièce")
     window.pve = control(window, "PvE", 69, 624, -77, "INV_Shield_05")
     window.pve:SetScript("OnClick", function()
         settings.catalogActivity = "pve"
@@ -661,10 +1116,18 @@ local function createWindow()
         render()
     end)
     createOverview()
+    createSetPane()
     createRanks()
     createAcquisition()
     label(window, "GameFontDisableSmall", "BOTTOMLEFT", window, "BOTTOMLEFT", 17, 13)
-        :SetText("Phase 1 · Rangs par pièce · * Effets spéciaux, ensembles et suffixes hors score")
+        :SetText("Phase 1 · Rangs globaux par emplacement · * Effets spéciaux, ensembles et suffixes hors score")
+
+    window.style = control(window, "", 150, 831, -539)
+    window.style:SetScript("OnClick", function()
+        settings.catalogStyle = glossy() and "classic" or "gloss"
+        applySkin()
+    end)
+    applySkin()
 
     window:RegisterEvent("GET_ITEM_INFO_RECEIVED")
     window:RegisterEvent("PLAYER_LEVEL_UP")
@@ -674,6 +1137,7 @@ local function createWindow()
         if event == "PLAYER_LEVEL_UP" then
             C_Timer.After(0, function() if self:IsShown() then render() end end)
         elseif event == "PLAYER_EQUIPMENT_CHANGED" then
+            if activeTab == "gear" then updateOverviewEquipped() end
             if self.rankPane:IsShown() then renderRanks() end
         else
             refreshNames(self, event, ...)
@@ -753,4 +1217,56 @@ function addon.createCatalogButton(playerSpecs, characterSettings)
     end)
     button:SetScript("OnLeave", tooltipLeave)
     place()
+end
+
+local catalogItemIDs
+
+local function merchantCosts(index, hasExtendedCost)
+    local costs = {}
+    if not hasExtendedCost then return costs, true end
+    if not GetMerchantItemCostInfo or not GetMerchantItemCostItem then return costs, false end
+    local ok, count = pcall(GetMerchantItemCostInfo, index)
+    if not ok or type(count) ~= "number" or count < 1 then return costs, false end
+    local complete = true
+    for costIndex = 1, count do
+        local read, _, amount, link, name = pcall(GetMerchantItemCostItem, index, costIndex)
+        if read and type(amount) == "number" and amount > 0 then
+            local costName = name or (link and link:match("|h%[(.-)%]|h"))
+            costs[#costs + 1] = ("%d × %s"):format(amount, costName or "monnaie ou objet non identifié")
+        else
+            complete = false
+        end
+    end
+    return costs, complete
+end
+
+function addon.recordMerchant(characterSettings)
+    if not GetMerchantNumItems or not GetMerchantItemID or not C_MerchantFrame or not C_MerchantFrame.GetItemInfo then return end
+    local guid = UnitGUID("npc")
+    if (issecretvalue and issecretvalue(guid)) or not guid then return end
+    local npcID = tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
+    if not npcID then return end
+    if not catalogItemIDs then
+        catalogItemIDs = {}
+        for _, row in ipairs(addon.catalog) do catalogItemIDs[row[1]] = true end
+    end
+    for index = 1, GetMerchantNumItems() do
+        local itemID = GetMerchantItemID(index)
+        if catalogItemIDs[itemID] then
+            local info = C_MerchantFrame.GetItemInfo(index)
+            if info and type(info.price) == "number" then
+                local costs, complete = merchantCosts(index, info.hasExtendedCost)
+                characterSettings.merchantOffers = characterSettings.merchantOffers or {}
+                local offers = characterSettings.merchantOffers[npcID] or {}
+                characterSettings.merchantOffers[npcID] = offers
+                local previous = offers[itemID]
+                if complete or not previous or not previous.complete then
+                    offers[itemID] = {
+                        copper = info.price, quantity = math.max(1, info.stackCount or 1),
+                        costs = costs, complete = complete,
+                    }
+                end
+            end
+        end
+    end
 end

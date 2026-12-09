@@ -438,7 +438,8 @@ end
 
 local events = CreateFrame("Frame")
 for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_EQUIPMENT_CHANGED", "BAG_UPDATE_DELAYED",
-    "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "BANK_TABS_CHANGED", "BANK_TAB_SETTINGS_UPDATED" }) do events:RegisterEvent(event) end
+    "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "BANK_TABS_CHANGED", "BANK_TAB_SETTINGS_UPDATED",
+    "MERCHANT_SHOW", "MERCHANT_UPDATE" }) do events:RegisterEvent(event) end
 events:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGIN" then
         YCMGearDB = YCMGearDB or {}
@@ -455,6 +456,9 @@ events:SetScript("OnEvent", function(_, event)
         SlashCmdList.YCMGEAR = slash
         addon.createCatalogButton(specs, db)
         TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, tooltipItem)
+    elseif event == "MERCHANT_SHOW" or event == "MERCHANT_UPDATE" then
+        if db then addon.recordMerchant(db) end
+        return
     elseif event == "BANKFRAME_OPENED" then
         bankOpen = true
     elseif event == "BANKFRAME_CLOSED" then
