@@ -235,7 +235,11 @@ end
 local function tooltipEnter(self)
     if not self.entry then return end
     GameTooltip:SetOwner(self, "ANCHOR_CURSOR")
-    GameTooltip:SetItemByID(self.entry.row[1])
+    if self.entry.link then
+        GameTooltip:SetHyperlink(self.entry.link)
+    else
+        GameTooltip:SetItemByID(self.entry.row[1])
+    end
     GameTooltip:AddLine(self.entry.source, 1, 0.78, 0.48, true)
     GameTooltip:AddLine("Ctrl + clic droit pour essayer", 0.82, 0.73, 0.61)
     if self.hasAcquisition then GameTooltip:AddLine("Cliquer pour voir comment l’obtenir", 0.82, 0.73, 0.61) end
@@ -249,7 +253,7 @@ end
 local function itemName(button)
     local entry = button.entry
     local item = entry.row
-    local name = C_Item.GetItemNameByID(item[1])
+    local name = entry.link and entry.link:match("|h%[(.-)%]|h") or C_Item.GetItemNameByID(item[1])
     local variant = entry.variant and (" · variante %d"):format(entry.variant) or ""
     button.name:SetText((name or item[12]) .. variant .. (item[14] and " *" or ""))
     local color = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[item[17]]
@@ -298,9 +302,17 @@ local function updateOverviewEquipped()
         local id = equippedItemID(i)
         local positions = overallPositions[rankedSlot(i)]
         local position = id and positions and positions[id]
-        local entry = position and overallRankings[rankedSlot(i)][position]
-        if id and not entry then
-            entry = { row = { [1] = id, [12] = "Objet #" .. id }, source = "Équipé" }
+        local ranked = position and overallRankings[rankedSlot(i)][position]
+        local entry
+        if id then
+            local link = GetInventoryItemLink("player", equipmentSlots[i])
+            if issecretvalue and issecretvalue(link) then link = nil end
+            entry = {
+                row = ranked and ranked.row or { [1] = id, [12] = "Objet #" .. id },
+                source = ranked and ranked.source or "Équipé",
+                points = ranked and ranked.points,
+                link = link,
+            }
         end
         showEntry(row, entry)
         row.source:SetText(entry and entry.source or "")
@@ -440,7 +452,8 @@ local function tryOn(self)
             if DressUpFrame and DressUpFrame:IsShown() then DressUpFrame:Raise() end
         end
     end
-    local _, cachedLink = C_Item.GetItemInfo(id)
+    local cachedLink = self.entry.link
+    if not cachedLink then cachedLink = select(2, C_Item.GetItemInfo(id)) end
     if cachedLink then
         preview(cachedLink)
     elseif Item and Item.CreateFromItemID then
@@ -485,9 +498,9 @@ local function createOverview()
     surface(overview, 16, -113, 562, 26, 0.24, 0.13, 0.087)
     label(overview, "GameFontNormalSmall", "TOPLEFT", window, "TOPLEFT", 25, -121):SetText("Emplacement")
     label(overview, "GameFontNormalSmall", "TOPLEFT", window, "TOPLEFT", 150, -121):SetText("Pièce équipée")
-    label(overview, "GameFontNormalSmall", "TOPLEFT", window, "TOPLEFT", 329, -121):SetText("Où le trouver")
+    label(overview, "GameFontNormalSmall", "TOPLEFT", window, "TOPLEFT", 329, -121):SetText("Origine de ta pièce")
     label(overview, "GameFontNormalSmall", "TOPLEFT", window, "TOPLEFT", 467, -121):SetText("Mon rang")
-    label(overview, "GameFontNormalSmall", "TOPLEFT", window, "TOPLEFT", 535, -121):SetText("Score")
+    label(overview, "GameFontNormalSmall", "TOPLEFT", window, "TOPLEFT", 535, -121):SetText("Score base")
 
     for i, slot in ipairs(slots) do
         local row = itemButton(overview, 562, 22, 16, -139 - (i - 1) * 22)
@@ -1105,7 +1118,7 @@ local function createWindow()
         render()
     end)
     label(window, "GameFontHighlightSmall", "TOPLEFT", window, "TOPLEFT", 260, -85)
-        :SetText("Ctrl + clic droit pour essayer une pièce")
+        :SetText("Score estimé par pièce · Ctrl + clic droit pour essayer")
     window.pve = control(window, "PvE", 69, 624, -77, "INV_Shield_05")
     window.pve:SetScript("OnClick", function()
         settings.catalogActivity = "pve"

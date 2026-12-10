@@ -18,6 +18,15 @@ Les filtres de source et de liaison conservent les rangs du classement complet. 
 
 Le classement automatique estime la valeur de chaque objet individuellement. Les mentions BiS et pré-BiS proviennent des rangs saisis manuellement. Le score additionne les caractéristiques pondérées. Pour les profils concernés, le DPS de l’arme entre aussi dans le calcul. Un écart de score s’exprime en points YCMGear. Les poids PvP privilégient davantage la survie. Les astérisques signalent des effets spéciaux, bonus d’ensemble ou suffixes hors score.
 
+## Choisir une tenue BiS ou pré-BiS
+
+La colonne **Pièce équipée** affiche la pièce portée, avec son lien en jeu lorsqu’il est disponible. **Score base** et **Mon rang** correspondent à l’objet de base dans le catalogue. Le volet de droite classe les candidats avec les poids YCMGear, selon ta spécialisation, ta faction, ton niveau et le mode choisi.
+
+Pour préparer un raid au niveau 60, vérifie la tenue complète, les caps de toucher, les talents, les effets spéciaux et les bonus d’ensemble. Par exemple, ces deux références Amélioration couvrent le pré-raid de Forever et précisent leurs hypothèses.
+
+- [Icy Veins · équipement et pré-raid du chaman Amélioration](https://www.icy-veins.com/wow-forever/enhancement-shaman-melee-dps-pve-gear-best-in-slot)
+- [Swing Timer · simulation pré-raid du chaman Amélioration](https://swingtimer.com/bis/enhancement-shaman/)
+
 ## Comparer ce que tu possèdes
 
 Ouvre la banque personnelle une fois pour que YCMGear en mémorise le contenu. La comparaison au survol prend en compte les pièces équipées, les sacs et le dernier relevé de banque. **Maj + Ctrl** affiche les remplacements et les écarts de stats. L’infobulle utilise les poids PvE.

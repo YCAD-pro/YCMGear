@@ -3,9 +3,11 @@
 YCMGear est un add-on pour **World of Warcraft: Forever** qui compare les pièces d’équipement et indique où les obtenir.
 
 - Consulte un classement par spécialisation, niveau, faction et mode PvE ou PvP.
-- Affiche le rang de ta pièce équipée dans le tableau et compare-la à tes autres options.
+- Retrouve tes pièces équipées dans le tableau de gauche et compare-les aux suggestions du catalogue à droite.
 - Ouvre les fiches de provenance pour trouver un boss, un marchand ou une suite de quêtes.
 - Parcours les ensembles du catalogue, dont les T0 et T0.5, et essaie les pièces dans la cabine du jeu.
+
+Le classement automatique donne un **score estimé par pièce**. Le [guide d’utilisation](docs/UTILISATION.md#choisir-une-tenue-bis-ou-pré-bis) indique comment le lire et où consulter des références pré-raid.
 
 ## Installation
 
