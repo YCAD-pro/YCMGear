@@ -285,7 +285,12 @@ end
 
 local function equippedItemID(slot)
     local id = GetInventoryItemID and GetInventoryItemID("player", equipmentSlots[slot])
-    if not (issecretvalue and issecretvalue(id)) then return id end
+    if (issecretvalue and issecretvalue(id)) or not id then return end
+    if slot == 15 or slot == 17 then
+        local _, _, _, loc = C_Item.GetItemInfoInstant(id)
+        if (slot == 17) ~= (loc == "INVTYPE_2HWEAPON") then return end
+    end
+    return id
 end
 
 local function updateOverviewEquipped()
@@ -293,6 +298,13 @@ local function updateOverviewEquipped()
         local id = equippedItemID(i)
         local positions = overallPositions[rankedSlot(i)]
         local position = id and positions and positions[id]
+        local entry = position and overallRankings[rankedSlot(i)][position]
+        if id and not entry then
+            entry = { row = { [1] = id, [12] = "Objet #" .. id }, source = "Équipé" }
+        end
+        showEntry(row, entry)
+        row.source:SetText(entry and entry.source or "")
+        row.points:SetText(entry and entry.points and ("%.1f"):format(entry.points) or "—")
         row.equippedRank:SetText(position and ("#%d"):format(position) or "—")
     end
 end
@@ -402,8 +414,8 @@ local function render()
         renderRanks()
         return
     end
-    local result
-    result, rankings = rank(spec, class, level, viewFaction, mode, bindingMode, activity)
+    local ignored
+    ignored, rankings = rank(spec, class, level, viewFaction, mode, bindingMode, activity)
     overallRankings = rankings
     if mode ~= "all" or bindingMode ~= 1 then
         local _, unfiltered = rank(spec, class, level, viewFaction, "all", 1, activity)
@@ -416,12 +428,6 @@ local function render()
         overallPositions[group] = positions
     end
     updateOverviewEquipped()
-    for i, row in ipairs(rows) do
-        local best = result[i]
-        showEntry(row, best)
-        row.points:SetText(best and ("%.1f"):format(best.points) or "")
-        if not selectedSlot and best then selectedSlot = i end
-    end
     selectSlot(selectedSlot or 1)
 end
 
@@ -478,7 +484,7 @@ local function createOverview()
     surface(overview, 16, -113, 562, 424, 0.10, 0.071, 0.058)
     surface(overview, 16, -113, 562, 26, 0.24, 0.13, 0.087)
     label(overview, "GameFontNormalSmall", "TOPLEFT", window, "TOPLEFT", 25, -121):SetText("Emplacement")
-    label(overview, "GameFontNormalSmall", "TOPLEFT", window, "TOPLEFT", 150, -121):SetText("Meilleure pièce")
+    label(overview, "GameFontNormalSmall", "TOPLEFT", window, "TOPLEFT", 150, -121):SetText("Pièce équipée")
     label(overview, "GameFontNormalSmall", "TOPLEFT", window, "TOPLEFT", 329, -121):SetText("Où le trouver")
     label(overview, "GameFontNormalSmall", "TOPLEFT", window, "TOPLEFT", 467, -121):SetText("Mon rang")
     label(overview, "GameFontNormalSmall", "TOPLEFT", window, "TOPLEFT", 535, -121):SetText("Score")
@@ -1120,7 +1126,7 @@ local function createWindow()
     createRanks()
     createAcquisition()
     label(window, "GameFontDisableSmall", "BOTTOMLEFT", window, "BOTTOMLEFT", 17, 13)
-        :SetText("Phase 1 · Rangs globaux par emplacement · * Effets spéciaux, ensembles et suffixes hors score")
+        :SetText("Phase 1 · Classement par score indicatif · * Effets, ensembles et suffixes hors score")
 
     window.style = control(window, "", 150, 831, -539)
     window.style:SetScript("OnClick", function()

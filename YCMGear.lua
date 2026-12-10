@@ -236,8 +236,8 @@ local function rankText(specID, id, detailed)
     local row = profile and profile[id]
     if not row then return "" end
     local labels = {}
-    if row.pre then labels[#labels + 1] = row.pre == 1 and "Pré-BiS" or ("Pré-BiS n°" .. row.pre) end
-    if row.raid then labels[#labels + 1] = row.raid == 1 and "BiS" or ("BiS n°" .. row.raid) end
+    if row.pre then labels[#labels + 1] = row.pre == 1 and "Pré-BiS (manuel)" or ("Pré-BiS manuel n°" .. row.pre) end
+    if row.raid then labels[#labels + 1] = row.raid == 1 and "BiS (manuel)" or ("BiS manuel n°" .. row.raid) end
     return " · " .. table.concat(labels, " · ") .. (detailed and (" [" .. db.phase .. "]") or "")
 end
 

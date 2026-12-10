@@ -4,7 +4,7 @@
 
 Ouvre le catalogue avec `/ycm liste` ou l’icône de plastron autour de la mini-carte. Tu peux déplacer cette icône en la faisant glisser.
 
-Choisis ta spécialisation, le mode **PvE** ou **PvP**, puis un emplacement. La colonne **Mon rang** montre la position globale de ta pièce équipée quand elle figure au catalogue pour les critères choisis. Le volet de droite affiche les pièces classées, leur score et leur écart avec le n°1. **Aller au rang** affiche la page de ta pièce si elle est visible avec les filtres actifs.
+Choisis ta spécialisation, le mode **PvE** ou **PvP**, puis un emplacement. Le tableau de gauche affiche les objets portés par ton personnage. Les emplacements vides affichent un tiret. La colonne **Mon rang** montre la position globale de ta pièce équipée quand elle figure au catalogue pour les critères choisis. Le volet de droite affiche les pièces classées, leur score et leur écart avec le n°1. **Aller au rang** affiche la page de ta pièce si elle est visible avec les filtres actifs.
 
 | Réglage | Effet |
 | --- | --- |
@@ -16,7 +16,7 @@ Choisis ta spécialisation, le mode **PvE** ou **PvP**, puis un emplacement. La 
 
 Les filtres de source et de liaison conservent les rangs du classement complet. Les critères de niveau, de faction, de spécialisation et de mode de jeu définissent le classement de référence. La dernière spé et les réglages enregistrés sont propres à chaque personnage.
 
-Le score additionne les caractéristiques pondérées. Pour les profils concernés, le DPS de l’arme entre aussi dans le calcul. Un écart de score s’exprime en points YCMGear. Les poids PvP privilégient davantage la survie. Les astérisques signalent des effets spéciaux, bonus d’ensemble ou suffixes hors score.
+Le classement automatique estime la valeur de chaque objet individuellement. Les mentions BiS et pré-BiS proviennent des rangs saisis manuellement. Le score additionne les caractéristiques pondérées. Pour les profils concernés, le DPS de l’arme entre aussi dans le calcul. Un écart de score s’exprime en points YCMGear. Les poids PvP privilégient davantage la survie. Les astérisques signalent des effets spéciaux, bonus d’ensemble ou suffixes hors score.
 
 ## Comparer ce que tu possèdes
 
