@@ -41,6 +41,13 @@ Les taux portent la mention **relevé Forever** ou **référence Classic**. Les 
 
 L’onglet **Ensembles** affiche les pièces et variantes disponibles pour ta classe et la faction sélectionnée dans le catalogue. Le T0 et le T0.5 ont un libellé propre. Tu peux voir la provenance et utiliser **Ctrl + clic droit** pour ouvrir la cabine d’essayage.
 
+## Partager et retrouver une pièce
+
+- **Maj + clic gauche** sur une pièce insère son lien dans la saisie du chat. Choisis le canal ou le destinataire, puis envoie le message toi-même.
+- Clique sur **l’étoile** à droite d’une pièce du classement ou d’un ensemble pour l’ajouter à **Favoris**. Un deuxième clic retire la pièce.
+- L’onglet **Favoris** conserve ta liste par personnage. Il reste accessible après un rechargement et permet de rouvrir les fiches d’obtention en cliquant sur les pièces.
+- Dans **Ensembles**, clique sur **+ / −** pour déplier ou replier **T0.5**, **T0** et **Autres ensembles**. Sélectionne ensuite un ensemble pour afficher ses pièces à droite.
+
 ## Commandes
 
 | Commande | Effet |

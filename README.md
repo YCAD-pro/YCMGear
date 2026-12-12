@@ -24,6 +24,7 @@ Tu peux aussi copier le dossier `YCMGear` depuis une archive. Le jeu doit trouve
 - **Maj + survol** d’un objet dans le jeu pour comparer ses stats à ton équipement. **Maj + Ctrl + survol** affiche le détail.
 - **Clic gauche** sur une ligne du tableau pour ouvrir son classement. Clique ensuite sur une pièce à droite pour voir sa provenance.
 - **Ctrl + clic droit** sur une pièce du catalogue pour l’essayer.
+- **Maj + clic gauche** insère le lien de la pièce dans le chat. Clique sur l’étoile d’une pièce pour la retrouver dans **Favoris**.
 - **Suite de quêtes** déroule les étapes précédentes. Clique sur les coordonnées connues d’un donneur ou d’un marchand pour poser un repère.
 
 Consulte le [guide d’utilisation](docs/UTILISATION.md) pour les commandes, les filtres et les sources de données.

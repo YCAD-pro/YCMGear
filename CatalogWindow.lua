@@ -119,7 +119,9 @@ local page, pageCount, equippedIndex = 1, 1, nil
 local SET_PAGE_SIZE = 12
 local activeTab, setPage, selectedSet = "gear", 1, nil
 local availableSets, setsByID, setButtons = {}, {}, {}
-local renderSetList, renderSetPieces
+local renderSetList, renderSetPieces, renderFavorites
+local collapsedSets = {}
+local setGroups = { "T0.5", "T0", "Autres ensembles" }
 local previewLevel
 local factionNames = { [0] = "Neutre", [1] = "Alliance", [2] = "Horde" }
 local factionModes = { 0, 2, 1 }
@@ -241,7 +243,7 @@ local function tooltipEnter(self)
         GameTooltip:SetItemByID(self.entry.row[1])
     end
     GameTooltip:AddLine(self.entry.source, 1, 0.78, 0.48, true)
-    GameTooltip:AddLine("Ctrl + clic droit pour essayer", 0.82, 0.73, 0.61)
+    GameTooltip:AddLine("Maj + clic pour partager · Ctrl + clic droit pour essayer", 0.82, 0.73, 0.61, true)
     if self.hasAcquisition then GameTooltip:AddLine("Cliquer pour voir comment l’obtenir", 0.82, 0.73, 0.61) end
     GameTooltip:Show()
 end
@@ -265,8 +267,23 @@ local function itemName(button)
     return name
 end
 
+local function favoriteIndex(id)
+    for i, saved in ipairs(settings.catalogFavorites) do
+        if id == saved then return i end
+    end
+end
+
+local function showFavorite(button, entry)
+    if not button.favorite then return end
+    local saved = entry and favoriteIndex(entry.row[1])
+    button.favorite:SetShown(entry ~= nil)
+    button.favorite.icon:SetDesaturated(not saved)
+    button.favorite.icon:SetAlpha(saved and 1 or 0.43)
+end
+
 local function showEntry(button, entry)
     button.entry = entry
+    showFavorite(button, entry)
     if entry then
         local id = entry.row[1]
         local name = itemName(button)
@@ -324,6 +341,9 @@ end
 local function renderRanks()
     if activeTab == "sets" then
         renderSetPieces()
+        return
+    elseif activeTab == "favorites" then
+        renderFavorites()
         return
     end
     window.acquisition:Hide()
@@ -405,10 +425,12 @@ local function render()
     local activity = settings.catalogActivity == "pvp" and "pvp" or "pve"
     local spec = specs[selectedSpec]
     local inSets = activeTab == "sets"
+    local inFavorites = activeTab == "favorites"
     window.overview:SetShown(not inSets)
     window.setPane:SetShown(inSets)
-    setSelected(window.gearTab, not inSets)
+    setSelected(window.gearTab, activeTab == "gear")
     setSelected(window.setsTab, inSets)
+    setSelected(window.favoritesTab, inFavorites)
     setSelected(window.pve, activity == "pve")
     setSelected(window.pvp, activity == "pvp")
     window.bindingFilter:SetText("Liaison · " .. bindingFilters[bindingMode])
@@ -443,25 +465,39 @@ local function render()
     selectSlot(selectedSlot or 1)
 end
 
+local function withItemLink(entry, callback)
+    local id = entry.row[1]
+    local cachedLink = entry.link or select(2, C_Item.GetItemInfo(id))
+    if cachedLink then
+        callback(cachedLink)
+    elseif Item and Item.CreateFromItemID then
+        Item:CreateFromItemID(id):ContinueOnItemLoad(function()
+            local _, link = C_Item.GetItemInfo(id)
+            if link then callback(link) end
+        end)
+    end
+end
+
 local function tryOn(self)
     if not self.entry or not IsControlKeyDown() or not DressUpItemLink then return end
-    local id = self.entry.row[1]
     local function preview(link)
-        if link and DressUpItemLink(link) ~= false then
+        if DressUpItemLink(link) ~= false then
             tooltipLeave(self)
             if DressUpFrame and DressUpFrame:IsShown() then DressUpFrame:Raise() end
         end
     end
-    local cachedLink = self.entry.link
-    if not cachedLink then cachedLink = select(2, C_Item.GetItemInfo(id)) end
-    if cachedLink then
-        preview(cachedLink)
-    elseif Item and Item.CreateFromItemID then
-        Item:CreateFromItemID(id):ContinueOnItemLoad(function()
-            local _, link = C_Item.GetItemInfo(id)
-            preview(link)
-        end)
-    end
+    withItemLink(self.entry, preview)
+end
+
+local function insertItemLink(entry)
+    if not entry then return end
+    withItemLink(entry, function(link)
+        if C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown() then return end
+        local insert = (ChatFrameUtil and ChatFrameUtil.InsertLink) or ChatEdit_InsertLink
+        if insert and insert(link) then return end
+        local open = (ChatFrameUtil and ChatFrameUtil.OpenChat) or ChatFrame_OpenChat
+        if open then open(link) end
+    end)
 end
 
 local function itemClick(button, action)
@@ -469,6 +505,8 @@ local function itemClick(button, action)
     button:SetScript("OnClick", function(self, mouseButton)
         if mouseButton == "RightButton" then
             tryOn(self)
+        elseif mouseButton == "LeftButton" and IsShiftKeyDown() then
+            insertItemLink(self.entry)
         else
             action(self)
         end
@@ -483,6 +521,7 @@ local function itemButton(parent, width, height, x, y)
     highlight:SetAllPoints()
     button:SetHighlightTexture(highlight)
 
+    button.favorite = false
     button.icon = button:CreateTexture(nil, "ARTWORK")
     button.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
     button:SetScript("OnEnter", tooltipEnter)
@@ -519,7 +558,14 @@ local function createOverview()
         row.equippedRank = label(row, "GameFontHighlightSmall", "CENTER", row, "LEFT", 478, 0)
         row.equippedRank:SetTextColor(0.96, 0.78, 0.52)
         row.points = label(row, "GameFontHighlightSmall", "RIGHT", row, "RIGHT", -10, 0)
-        itemClick(row, function() selectSlot(i) end)
+        itemClick(row, function()
+            if activeTab == "favorites" then
+                activeTab, selectedSlot = "gear", i
+                render()
+            else
+                selectSlot(i)
+            end
+        end)
         rows[i] = row
     end
 end
@@ -840,11 +886,37 @@ local function createRanks()
         card.equippedLabel:SetText("Équipé")
         card.icon:SetSize(24, 24)
         card.icon:SetPoint("LEFT", card, "LEFT", 45, 0)
-        card.name = label(card, "GameFontHighlightSmall", "TOPLEFT", card, "TOPLEFT", 77, -6, 215)
-        card.source = label(card, "GameFontHighlightSmall", "BOTTOMLEFT", card, "BOTTOMLEFT", 77, 6, 208)
+        card.name = label(card, "GameFontHighlightSmall", "TOPLEFT", card, "TOPLEFT", 77, -6, 181)
+        card.source = label(card, "GameFontHighlightSmall", "BOTTOMLEFT", card, "BOTTOMLEFT", 77, 6, 181)
         card.source:SetTextColor(0.81, 0.68, 0.54)
-        card.points = label(card, "GameFontHighlightSmall", "TOPRIGHT", card, "TOPRIGHT", -8, -6)
-        card.delta = label(card, "GameFontDisableSmall", "BOTTOMRIGHT", card, "BOTTOMRIGHT", -8, 6)
+        card.points = label(card, "GameFontHighlightSmall", "TOPRIGHT", card, "TOPRIGHT", -33, -6)
+        card.delta = label(card, "GameFontDisableSmall", "BOTTOMRIGHT", card, "BOTTOMRIGHT", -33, 6)
+        local favorite = CreateFrame("Button", nil, card)
+        card.favorite = favorite
+        favorite:SetSize(23, 30)
+        favorite:SetPoint("RIGHT", card, "RIGHT", -4, 0)
+        favorite.icon = favorite:CreateTexture(nil, "ARTWORK")
+        favorite.icon:SetSize(16, 16)
+        favorite.icon:SetPoint("CENTER")
+        favorite.icon:SetTexture("Interface\\Common\\ReputationStar")
+        favorite.icon:SetTexCoord(0, 0.5, 0, 0.5)
+        favorite:SetScript("OnEnter", function(self)
+            if not card.entry then return end
+            GameTooltip:SetOwner(self, "ANCHOR_CURSOR")
+            GameTooltip:SetText(favoriteIndex(card.entry.row[1]) and "Retirer des favoris" or "Ajouter aux favoris")
+            GameTooltip:Show()
+        end)
+        favorite:SetScript("OnLeave", tooltipLeave)
+        favorite:SetScript("OnClick", function(self)
+            if not card.entry then return end
+            local id = card.entry.row[1]
+            local index = favoriteIndex(id)
+            if index then table.remove(settings.catalogFavorites, index)
+            else settings.catalogFavorites[#settings.catalogFavorites + 1] = id end
+            tooltipLeave(self)
+            if activeTab == "favorites" then renderFavorites()
+            else showFavorite(card, card.entry) end
+        end)
         cards[i] = card
     end
 
@@ -906,33 +978,51 @@ function addon.availableSets(class, faction, spec, activity)
 end
 
 renderSetList = function()
-    local pages = math.max(1, math.ceil(#availableSets / SET_PAGE_SIZE))
+    local grouped = {}
+    for _, set in ipairs(availableSets) do
+        local group = set.tier ~= "" and set.tier or "Autres ensembles"
+        grouped[group] = grouped[group] or {}
+        table.insert(grouped[group], set)
+    end
+    local visible = {}
+    for _, group in ipairs(setGroups) do
+        if grouped[group] then
+            visible[#visible + 1] = { group = group, count = #grouped[group] }
+            if not collapsedSets[group] then
+                for _, set in ipairs(grouped[group]) do visible[#visible + 1] = { set = set } end
+            end
+        end
+    end
+    local pages = math.max(1, math.ceil(#visible / SET_PAGE_SIZE))
     setPage = math.min(setPage, pages)
     window.setPageText:SetText(("%d / %d"):format(setPage, pages))
     window.setPrevious:SetEnabled(setPage > 1)
     window.setNext:SetEnabled(setPage < pages)
     for i, button in ipairs(setButtons) do
-        local set = availableSets[(setPage - 1) * SET_PAGE_SIZE + i]
-        button.set = set
-        button:SetShown(set ~= nil)
-        if set then
-            local prefix = set.tier ~= "" and (set.tier .. " · ") or ""
-            button:SetText(prefix .. set.name)
-            setSelected(button, set.id == selectedSet)
+        local entry = visible[(setPage - 1) * SET_PAGE_SIZE + i]
+        button.treeEntry = entry
+        button:SetShown(entry ~= nil)
+        if entry then
+            if entry.group then
+                local symbol = collapsedSets[entry.group] and "+" or "−"
+                button:SetText(("%s  %s (%d)"):format(symbol, entry.group, entry.count))
+            else
+                button:SetText("      " .. entry.set.name)
+            end
+            setSelected(button, entry.set ~= nil and entry.set.id == selectedSet)
         end
     end
 end
 
-renderSetPieces = function()
+local function renderItemList(title, pieces, status)
     window.acquisition:Hide()
     window.rankPane:Show()
-    local set = setsByID[selectedSet]
-    local pieces = set and set.pieces or {}
     pageCount = math.max(1, math.ceil(#pieces / PAGE_SIZE))
     page = math.min(pageCount, page)
-    window.rankTitle:SetText(set and set.name or "Ensembles")
-    window.rankStatus:SetText(("%d pièces / variantes"):format(#pieces))
-    window.equippedStatus:SetText("Clique sur une pièce pour sa provenance")
+    window.rankTitle:SetText(title)
+    window.rankStatus:SetText(status)
+    window.equippedStatus:SetText(#pieces > 0 and "Clique sur une pièce pour sa provenance" or
+        "Clique sur l’étoile d’une pièce pour la retrouver ici")
     window.jump:Hide()
     window.pageText:SetText(("%d / %d"):format(page, pageCount))
     window.previous:SetEnabled(page > 1)
@@ -945,10 +1035,29 @@ renderSetPieces = function()
         card.equippedLabel:Hide()
         if entry then
             card.rank:SetText("")
-            card.points:SetText(("%.1f pts"):format(entry.points))
+            card.points:SetText(entry.points and ("%.1f pts"):format(entry.points) or "")
             card.delta:SetText(entry.row[3] > 0 and ("Niv. %d"):format(entry.row[3]) or "")
         end
     end
+end
+
+renderSetPieces = function()
+    local set = setsByID[selectedSet]
+    local pieces = set and set.pieces or {}
+    renderItemList(set and set.name or "Ensembles", pieces, ("%d pièces / variantes"):format(#pieces))
+end
+
+renderFavorites = function()
+    local catalogByID = {}
+    for _, row in ipairs(addon.catalog) do catalogByID[row[1]] = row end
+    local pieces = {}
+    for _, id in ipairs(settings.catalogFavorites) do
+        local row = catalogByID[id] or { [1] = id, [3] = 0, [12] = "Objet #" .. id, [18] = {} }
+        local source = row[13] and matchingSource(row, viewFaction, "all", 60)
+        pieces[#pieces + 1] = { row = row, source = source or "Source non renseignée pour cette faction" }
+    end
+    local status = #pieces == 1 and "1 pièce suivie" or ("%d pièces suivies"):format(#pieces)
+    renderItemList("Favoris", pieces, status)
 end
 
 local function createSetPane()
@@ -964,8 +1073,13 @@ local function createSetPane()
         button.caption:ClearAllPoints()
         button.caption:SetPoint("LEFT", button, "LEFT", 12, 0)
         button:SetScript("OnClick", function(self)
-            if self.set then
-                selectedSet, page = self.set.id, 1
+            local entry = self.treeEntry
+            if not entry then return end
+            if entry.group then
+                collapsedSets[entry.group] = not collapsedSets[entry.group]
+                renderSetList()
+            else
+                selectedSet, page = entry.set.id, 1
                 renderSetList()
                 renderRanks()
             end
@@ -1109,6 +1223,11 @@ local function createWindow()
     end
     window.gearTab = control(window, "Classement", 111, 16, -77)
     window.setsTab = control(window, "Ensembles", 111, 132, -77)
+    window.favoritesTab = control(window, "Favoris", 90, 248, -77)
+    window.favoritesTab:SetScript("OnClick", function()
+        activeTab, page = "favorites", 1
+        render()
+    end)
     window.gearTab:SetScript("OnClick", function()
         activeTab = "gear"
         render()
@@ -1117,8 +1236,8 @@ local function createWindow()
         activeTab = "sets"
         render()
     end)
-    label(window, "GameFontHighlightSmall", "TOPLEFT", window, "TOPLEFT", 260, -85)
-        :SetText("Score estimé par pièce · Ctrl + clic droit pour essayer")
+    label(window, "GameFontHighlightSmall", "TOPLEFT", window, "TOPLEFT", 350, -85)
+        :SetText("Score par pièce · Maj + clic pour partager")
     window.pve = control(window, "PvE", 69, 624, -77, "INV_Shield_05")
     window.pve:SetScript("OnClick", function()
         settings.catalogActivity = "pve"
@@ -1168,6 +1287,7 @@ function addon.toggleCatalog(playerSpecs, characterSettings)
     if window and window:IsShown() then window:Hide(); return end
     if not window then
         specs, selectedSpec, settings = playerSpecs, 1, characterSettings
+        settings.catalogFavorites = settings.catalogFavorites or {}
         for i, spec in ipairs(specs) do
             if spec[1] == settings.catalogSpec then
                 selectedSpec = i
