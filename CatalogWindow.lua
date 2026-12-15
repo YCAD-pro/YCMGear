@@ -54,6 +54,7 @@ end
 local function matchingSource(row, faction, mode, level)
     local vendor = row[16][faction] or row[16][0]
     if mode == "vendor" then return vendor end
+    if level < 60 and addon.unknownQuestLevels[row[1]] then return end
     local other = unlockedSource(row[13][faction], level) or unlockedSource(row[13][0], level)
     if mode == "other" then return other end
     return other or vendor
@@ -794,7 +795,7 @@ local function showAcquisition(button)
     pane.itemTitle:SetText(C_Item.GetItemNameByID(item[1]) or item[12])
     local binding = bindings[item[19]] or "Type de liaison non confirmé"
     local level = item[3] > 0 and ("Niveau requis %d · "):format(item[3]) or ""
-    pane.metadata:SetText(level .. binding)
+    pane.metadata:SetText(level .. binding .. (addon.uniqueItems[item[1]] and " · Unique" or ""))
     pane.item, pane.showChain = item, false
     local hasQuest = false
     for _, source in ipairs(item[18] or {}) do

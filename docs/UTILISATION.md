@@ -67,6 +67,12 @@ Par exemple, `/ycm poids amelioration str 2.5` donne un poids PvE de 2,5 à chaq
 
 ## Données
 
-Le catalogue embarqué couvre les objets de la phase 1 retenus par YCMGear. Il combine les données [WoWSims Forever](https://github.com/wowsims/forever/tree/v1.0.28), [Wago Tools](https://wago.tools/db2/ItemSparse), le cache Forever de [Raidbots](https://www.raidbots.com/), les métadonnées [QuestieDB](https://www.curseforge.com/wow/addons/questiedb) et des données de référence [LibItemDB](https://www.curseforge.com/wow/addons/libitemdb/files/10028355). Les notices de WoWSims et LibItemDB sont incluses dans le dépôt.
+Le catalogue embarqué couvre les objets de la phase 1 retenus par YCMGear. Il combine les données [WoWSims Forever](https://github.com/wowsims/forever/tree/v1.0.64), [Wago Tools](https://wago.tools/db2/ItemSparse), le cache Forever de [Raidbots](https://www.raidbots.com/), les métadonnées [QuestieDB](https://www.curseforge.com/wow/addons/questiedb) et des données de référence [LibItemDB](https://www.curseforge.com/wow/addons/libitemdb/files/10028355). Les notices de WoWSims et LibItemDB sont incluses dans le dépôt.
 
 Les données de provenance peuvent évoluer avec les correctifs du jeu. Les noms anglais restent affichés lorsque la base embarquée ne contient pas de traduction.
+
+### Mise à jour 0.2.1
+
+Le catalogue contient 5 089 objets, dont 245 ajouts avec une provenance renseignée. Les 165 nouvelles entrées sans provenance et celle sans emplacement sont exclues. Les liaisons des ajouts restent à confirmer et apparaissent uniquement avec le filtre « Toutes ». Les cinq récompenses de quête sans niveau minimal confirmé apparaissent dans le classement au niveau 60 par précaution.
+
+La fiche indique désormais les objets uniques. La commande `/ycm poids amelioration expertise 1` donne un point par point d’expertise pour cette spécialisation. Son poids initial est nul.

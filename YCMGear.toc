@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: YCMGear
 ## Notes: Compare votre équipement pour plusieurs spécialisations.
-## Version: 0.2.0
+## Version: 0.2.1
 ## SavedVariablesPerCharacter: YCMGearDB
 
 Profiles.lua
